@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Vantage
 
-## Getting Started
+A frontend-only simulated trading platform built with Next.js, React, and TypeScript.
 
-First, run the development server:
+## Run locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a production build:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+npm start
+```
 
-## Learn More
+## Features
 
-To learn more about Next.js, take a look at the following resources:
+- Multiple persistent watchlists with stock picker, removal, drag and keyboard reorder controls
+- Shared mock live-price feed and configurable tick interval
+- Buy/sell market ticket with balance and holding validation
+- Persistent wallet, holdings, and newest-first order history
+- Live portfolio P&L and sorting
+- Persistent price alerts with once-per-crossing notifications
+- Cross-tab synchronization via `storage` events
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Design decisions
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Prices and monetary values are stored as integer paise to avoid floating-point drift.
+- One browser interval is the app's single mock market-feed source; every view reads from the same price snapshot.
+- Assignment state is persisted in browser `localStorage`, with balance, holdings, orders, watchlists, and alerts restored on reload.
+- The app is intentionally backend-free and uses `localStorage` plus browser storage events for persistence and tab synchronization.
+- The interface uses an original dense dark-terminal layout inspired by professional trading dashboards, with responsive navigation for smaller screens.
