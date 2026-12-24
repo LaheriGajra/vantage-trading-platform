@@ -45,11 +45,3 @@ npm start
 ## Performance considerations
 
 Virtualized lists are not used because the dataset is intentionally small: 10 fixed instruments across Watchlist, Dashboard, Holdings, and Alerts. Virtualization would only be warranted if datasets grew substantially or profiling showed list rendering/scrolling as a bottleneck. The stock picker filters 10 local items synchronously, so debounce is unnecessary.
-
-## Submission checklist
-
-- [x] Next.js / React / TypeScript app with all 5 features implemented
-- [x] `npx tsc --noEmit`, `npm run lint`, and `npm run build` passing
-- [ ] Public GitHub repo URL confirmed
-- [ ] Deployed preview link (Vercel / Netlify / similar)
-- [ ] Short walkthrough video demonstrating each feature end-to-end
