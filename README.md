@@ -1,6 +1,6 @@
 # Vantage
 
-A frontend-only simulated trading platform built with Next.js, React, and TypeScript.
+A frontend-only simulated trading platform built with Next.js and TypeScript.
 
 ## Run locally
 
