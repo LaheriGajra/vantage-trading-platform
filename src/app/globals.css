@@ -247,6 +247,10 @@ td small { display:block;color:var(--muted);font-size:9px;margin-top:3px; }
 .portfolio-summary { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .data-panel table { min-width:760px; }
 .holding-row { cursor:pointer; }
+.holding-row.closed { cursor:default;color:var(--muted);opacity:.6;background:rgba(146,154,170,.05); }
+.holding-row.closed:hover { background:rgba(146,154,170,.05); }
+.holding-row.closed td,.holding-row.closed b,.holding-row.closed small,.holding-row.closed .mono,.holding-row.closed .price-update { color:var(--muted)!important; }
+.holding-row.closed .price-update { animation:none!important; }
 .time-cell { white-space:nowrap;color:var(--muted);font-size:11px; }
 
 .alert-create { padding:0;margin-bottom:16px; }

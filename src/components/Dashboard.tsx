@@ -28,10 +28,11 @@ function SummaryCards() {
   const invested = holdings.reduce((n, h) => n + h.qty * h.avgPaise, 0);
   const current = holdings.reduce((n, h, i) => n + h.qty * holdingPrices[i], 0);
   const pnl = current - invested;
+  const openCount = holdings.filter(h => h.qty > 0).length;
   return (
     <section className="summary-grid">
       <Summary label="Available margin" value={money(wallet)} sub="Total cash balance" />
-      <Summary label="Invested" value={money(invested)} sub={`${holdings.length} open positions`} />
+      <Summary label="Invested" value={money(invested)} sub={`${openCount} open position${openCount === 1 ? "" : "s"}`} />
       <Summary label="Current value" value={money(current)} sub="Live market valuation" />
       <Summary label="Total P&L" value={money(pnl)} sub={pnl >= 0 ? "Profitable portfolio" : "Portfolio drawdown"} accent={pnl >= 0} />
     </section>

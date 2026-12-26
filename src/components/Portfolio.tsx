@@ -34,6 +34,7 @@ const HoldingRow = memo(function HoldingRow({ symbol }: { symbol: string }) {
   const ltp = useTradingStore(s => s.prices[symbol]);
   if (!holding) return null;
 
+  const isClosed = holding.qty === 0;
   const invested = holding.qty * holding.avgPaise;
   const value = holding.qty * ltp;
   const pnl = value - invested;
@@ -41,15 +42,20 @@ const HoldingRow = memo(function HoldingRow({ symbol }: { symbol: string }) {
 
   return (
     <tr
-      className="holding-row"
-      onClick={() => useTradingStore.setState({ ticket: { symbol: holding.symbol, side: "Sell", qty: holding.qty, source: "holding" } })}
+      className={`holding-row${isClosed ? " closed" : ""}`}
+      aria-disabled={isClosed || undefined}
+      onClick={
+        isClosed
+          ? undefined
+          : () => useTradingStore.setState({ ticket: { symbol: holding.symbol, side: "Sell", qty: holding.qty, source: "holding" } })
+      }
     >
       <td><b>{holding.symbol}</b></td>
       <td className="mono">{holding.qty}</td>
       <td className="mono">{money(holding.avgPaise)}</td>
       <td className="mono"><LivePriceCell symbol={holding.symbol} /></td>
       <td className="mono">{money(value)}</td>
-      <td className={`mono ${pnl >= 0 ? "up" : "down"}`}>
+      <td className={`mono ${isClosed ? "" : (pnl >= 0 ? "up" : "down")}`}>
         {signedMoney(pnl)}
         <small>{signedPct(pct)}</small>
       </td>
@@ -60,6 +66,7 @@ const HoldingRow = memo(function HoldingRow({ symbol }: { symbol: string }) {
 type SortKey = "pnl" | "symbol" | "value";
 
 const HoldingsTable = memo(function HoldingsTable({ sort }: { sort: SortKey }) {
+  const openCount = useTradingStore(s => s.holdings.filter(h => h.qty > 0).length);
   const sortedSymbols = useTradingStore(
     useShallow(s => {
       if (s.holdings.length === 0) return [] as string[];
@@ -69,9 +76,10 @@ const HoldingsTable = memo(function HoldingsTable({ sort }: { sort: SortKey }) {
       const metrics = s.holdings.map(h => {
         const value = h.qty * s.prices[h.symbol];
         const pnl = value - h.qty * h.avgPaise;
-        return { symbol: h.symbol, value, pnl };
+        return { symbol: h.symbol, value, pnl, closed: h.qty === 0 };
       });
       metrics.sort((a, b) => {
+        if (a.closed !== b.closed) return a.closed ? 1 : -1;
         const diff = sort === "value" ? b.value - a.value : b.pnl - a.pnl;
         return diff !== 0 ? diff : a.symbol.localeCompare(b.symbol);
       });
@@ -83,12 +91,18 @@ const HoldingsTable = memo(function HoldingsTable({ sort }: { sort: SortKey }) {
     return <section className="panel empty">No holdings yet</section>;
   }
 
+  const closedCount = sortedSymbols.length - openCount;
+
   return (
     <section className="panel data-panel">
       <div className="panel-heading">
         <div>
           <h2>Open positions</h2>
-          <p>{sortedSymbols.length} holding{sortedSymbols.length === 1 ? "" : "s"}</p>
+          <p>
+            {closedCount > 0
+              ? `${openCount} open · ${closedCount} closed`
+              : `${sortedSymbols.length} holding${sortedSymbols.length === 1 ? "" : "s"}`}
+          </p>
         </div>
       </div>
       <div className="table-wrap">

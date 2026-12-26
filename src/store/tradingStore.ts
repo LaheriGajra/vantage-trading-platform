@@ -93,9 +93,8 @@ function applyPriceUpdate(
       }
     } else if (idx !== -1) {
       const old = holdings[idx];
-      const qty = old.qty - order.qty;
-      if (qty > 0) holdings[idx] = { ...old, qty };
-      else holdings.splice(idx, 1);
+      const qty = Math.max(0, old.qty - order.qty);
+      holdings[idx] = { ...old, qty };
     }
   }
 
@@ -290,9 +289,9 @@ export const useTradingStore = create<State>()(persist((set, get) => ({
         return state;
       }
       const remaining = held - normalized.qty;
-      const holdings = remaining > 0
-        ? state.holdings.map(h => (h.symbol === normalized.symbol ? { ...h, qty: remaining } : h))
-        : state.holdings.filter(h => h.symbol !== normalized.symbol);
+      const holdings = state.holdings.map(h =>
+        h.symbol === normalized.symbol ? { ...h, qty: remaining } : h,
+      );
       return {
         orders: [normalized, ...state.orders],
         wallet: state.wallet + value,
