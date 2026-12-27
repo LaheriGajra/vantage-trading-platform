@@ -313,6 +313,9 @@ td small { display:block;color:var(--muted);font-size:9px;margin-top:3px; }
 .side-toggle .sell { background:#d64545;border-color:#d64545;color:white; }
 .qty { display:flex;flex-direction:column;gap:8px;margin-top:18px;color:var(--muted);font-size:12px; }
 .qty input { width:100%;height:43px; }
+.qty input.market-price-input { color:var(--muted);background:#141720;border-color:#262b38;cursor:pointer; }
+.qty input.market-price-input:hover { border-color:#3a4256;color:#b8bfcf; }
+.qty-hint { color:#697185;font-size:10px;line-height:1.2; }
 .order-calculation { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#171a24; }
 .order-calculation>div { display:flex;justify-content:space-between;align-items:center; }
 .order-calculation span { color:var(--muted);font-size:11px; }

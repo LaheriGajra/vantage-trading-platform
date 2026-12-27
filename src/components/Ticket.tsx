@@ -26,6 +26,7 @@ function TicketForm({ ticket }: { ticket: { symbol: string; side: "Buy" | "Sell"
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const submitting = useRef(false);
+  const limitInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,6 +53,13 @@ function TicketForm({ ticket }: { ticket: { symbol: string; side: "Buy" | "Sell"
     setLimit(currentPrice);
     setTrigger(currentPrice);
     setError("");
+  };
+
+  const switchToLimitFromPrice = () => {
+    selectType("Limit");
+    window.requestAnimationFrame(() => {
+      limitInputRef.current?.focus();
+    });
   };
 
   const submit = () => {
@@ -167,10 +175,31 @@ function TicketForm({ ticket }: { ticket: { symbol: string; side: "Buy" | "Sell"
             <button key={s} onClick={() => { setSide(s); setError(""); }} className={side === s ? s.toLowerCase() : ""}>{s}</button>
           ))}
         </div>
+        {orderType === "Market" && (
+          <label className="qty">
+            Price
+            <input
+              type="text"
+              value="0"
+              readOnly
+              className="market-price-input"
+              aria-label="Market price (click to switch to Limit order)"
+              title="Click to switch to Limit order"
+              onClick={switchToLimitFromPrice}
+              onKeyDown={e => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  switchToLimitFromPrice();
+                }
+              }}
+            />
+            <small className="qty-hint">Market order · click price to switch to Limit</small>
+          </label>
+        )}
         {orderType === "Limit" && (
           <label className="qty">
             Limit price
-            <input value={limit} onChange={e => { setLimit(e.target.value); setError(""); }} type="number" min="0" step=".01" />
+            <input ref={limitInputRef} value={limit} onChange={e => { setLimit(e.target.value); setError(""); }} type="number" min="0" step=".01" />
           </label>
         )}
         {(orderType === "SL" || orderType === "SL-M") && (
