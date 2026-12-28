@@ -46,6 +46,52 @@ function nextWatchlistName(watchlists: Watchlist[]): string {
   return `Watchlist ${n}`;
 }
 
+function sanitizeWatchlistState(
+  rawWatchlists: unknown,
+  rawActiveWatchlist: unknown,
+): { watchlists: Watchlist[]; activeWatchlist: string } {
+  const seenIds = new Set<string>();
+  const watchlists: Watchlist[] = [];
+
+  if (Array.isArray(rawWatchlists)) {
+    for (const item of rawWatchlists) {
+      if (!item || typeof item !== "object") continue;
+      const candidate = item as { id?: unknown; name?: unknown; symbols?: unknown };
+      let id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+      if (!id || seenIds.has(id)) {
+        id = createWatchlistId();
+      }
+      seenIds.add(id);
+
+      const name = typeof candidate.name === "string" && candidate.name.trim()
+        ? candidate.name.trim()
+        : nextWatchlistName(watchlists);
+
+      const seenSymbols = new Set<string>();
+      const symbols: string[] = [];
+      if (Array.isArray(candidate.symbols)) {
+        for (const sym of candidate.symbols) {
+          if (typeof sym !== "string") continue;
+          const clean = sym.trim();
+          if (!clean || seenSymbols.has(clean)) continue;
+          seenSymbols.add(clean);
+          symbols.push(clean);
+        }
+      }
+
+      watchlists.push({ id, name, symbols });
+    }
+  }
+
+  if (watchlists.length === 0) {
+    watchlists.push(...defaultWatchlists.map(l => ({ ...l, symbols: [...l.symbols] })));
+  }
+
+  const activeId = typeof rawActiveWatchlist === "string" ? rawActiveWatchlist.trim() : "";
+  const activeWatchlist = watchlists.some(l => l.id === activeId) ? activeId : watchlists[0].id;
+  return { watchlists, activeWatchlist };
+}
+
 function applyPriceUpdate(
   state: Pick<State, "prices" | "wallet" | "holdings" | "orders" | "alerts">,
   symbol: string,
@@ -396,6 +442,21 @@ export const useTradingStore = create<State>()(persist((set, get) => ({
   },
 }), {
   name: STORAGE_KEY,
+  merge: (persistedState, currentState) => {
+    const persisted = (persistedState && typeof persistedState === "object")
+      ? (persistedState as Partial<State>)
+      : {};
+    const { watchlists, activeWatchlist } = sanitizeWatchlistState(
+      persisted.watchlists ?? currentState.watchlists,
+      persisted.activeWatchlist ?? currentState.activeWatchlist,
+    );
+    return {
+      ...currentState,
+      ...persisted,
+      watchlists,
+      activeWatchlist,
+    };
+  },
   partialize: s => ({
     wallet: s.wallet,
     holdings: s.holdings,

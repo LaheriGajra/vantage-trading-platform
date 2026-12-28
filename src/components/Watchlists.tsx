@@ -7,12 +7,12 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
   symbol,
   index,
   total,
+  isDragging,
   isDragOver,
-  onDragStartRow,
-  onDragOverRow,
-  onDragLeaveRow,
-  onDropRow,
-  onDragEndRow,
+  registerRow,
+  onHandlePointerDown,
+  onHandlePointerMove,
+  onHandlePointerUp,
   move,
   removeSymbol,
   openTicket,
@@ -20,12 +20,12 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
   symbol: string;
   index: number;
   total: number;
+  isDragging: boolean;
   isDragOver: boolean;
-  onDragStartRow: (index: number) => void;
-  onDragOverRow: (index: number) => void;
-  onDragLeaveRow: (index: number) => void;
-  onDropRow: (targetIndex: number, transferred?: string) => void;
-  onDragEndRow: () => void;
+  registerRow: (index: number, el: HTMLDivElement | null) => void;
+  onHandlePointerDown: (e: React.PointerEvent<HTMLSpanElement>, index: number) => void;
+  onHandlePointerMove: (e: React.PointerEvent<HTMLSpanElement>) => void;
+  onHandlePointerUp: (e: React.PointerEvent<HTMLSpanElement>) => void;
   move: (i: number, dir: number) => void;
   removeSymbol: (symbol: string) => void;
   openTicket: (symbol: string) => void;
@@ -35,29 +35,10 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
 
   return (
     <div
-      className={`watch-row${isDragOver ? " drag-over" : ""}`}
-      draggable
+      ref={el => registerRow(index, el)}
+      className={`watch-row${isDragging ? " dragging" : ""}${isDragOver ? " drag-over" : ""}`}
+      data-watch-index={index}
       onClick={() => openTicket(symbol)}
-      onDragStart={e => {
-        onDragStartRow(index);
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", String(index));
-      }}
-      onDragOver={e => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        onDragOverRow(index);
-      }}
-      onDragLeave={e => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          onDragLeaveRow(index);
-        }
-      }}
-      onDrop={e => {
-        e.preventDefault();
-        onDropRow(index, e.dataTransfer.getData("text/plain"));
-      }}
-      onDragEnd={onDragEndRow}
     >
       <span
         role="button"
@@ -66,6 +47,10 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
         title="Drag to reorder; use Arrow Up/Arrow Down"
         aria-label={`Reorder ${symbol}; use Arrow Up or Arrow Down`}
         onClick={e => e.stopPropagation()}
+        onPointerDown={e => onHandlePointerDown(e, index)}
+        onPointerMove={onHandlePointerMove}
+        onPointerUp={onHandlePointerUp}
+        onPointerCancel={onHandlePointerUp}
         onKeyDown={e => {
           if (e.key === "ArrowUp" && canMoveUp) {
             e.preventDefault();
@@ -95,14 +80,14 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
       <div
         className="row-actions"
         onClick={e => e.stopPropagation()}
-        onDragStart={e => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
+        onPointerDown={e => e.stopPropagation()}
       >
         <button
           type="button"
-          onClick={() => move(index, -1)}
+          onClick={e => {
+            e.stopPropagation();
+            move(index, -1);
+          }}
           disabled={!canMoveUp}
           title={canMoveUp ? "Move up" : "Already first"}
           aria-label={canMoveUp ? `Move ${symbol} up` : `${symbol} is already first`}
@@ -111,7 +96,10 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
         </button>
         <button
           type="button"
-          onClick={() => move(index, 1)}
+          onClick={e => {
+            e.stopPropagation();
+            move(index, 1);
+          }}
           disabled={!canMoveDown}
           title={canMoveDown ? "Move down" : "Already last"}
           aria-label={canMoveDown ? `Move ${symbol} down` : `${symbol} is already last`}
@@ -121,7 +109,10 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
         <button
           type="button"
           className="remove"
-          onClick={() => removeSymbol(symbol)}
+          onClick={e => {
+            e.stopPropagation();
+            removeSymbol(symbol);
+          }}
           title={`Remove ${symbol}`}
           aria-label={`Remove ${symbol}`}
         >
@@ -149,17 +140,36 @@ export function Watchlists() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [symbolSearch, setSymbolSearch] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const dragIndexRef = useRef<number | null>(null);
+  const dragOverRef = useRef<number | null>(null);
+  const dragPointerIdRef = useRef<number | null>(null);
+  const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   const current = watchlists.find(l => l.id === activeWatchlist) ?? watchlists[0];
   const currentId = current?.id ?? "";
 
+  const resetDrag = useCallback(() => {
+    dragIndexRef.current = null;
+    dragOverRef.current = null;
+    dragPointerIdRef.current = null;
+    setDraggingIndex(null);
+    setDragOverIndex(null);
+  }, []);
+
   const resetTransient = useCallback(() => {
     setSymbolSearch("");
     setPickerOpen(false);
-    setDragOverIndex(null);
-    dragIndexRef.current = null;
+    resetDrag();
+  }, [resetDrag]);
+
+  const registerRow = useCallback((index: number, el: HTMLDivElement | null) => {
+    if (el) {
+      rowRefs.current.set(index, el);
+    } else {
+      rowRefs.current.delete(index);
+    }
   }, []);
 
   const switchWatchlist = useCallback((id: string) => {
@@ -168,40 +178,75 @@ export function Watchlists() {
   }, [setActiveWatchlist, resetTransient]);
 
   const move = useCallback((i: number, dir: number) => {
-    if (!currentId) return;
-    moveWatchlistSymbol(currentId, i, dir);
+    const id = currentId || useTradingStore.getState().watchlists[0]?.id;
+    if (!id) return;
+    moveWatchlistSymbol(id, i, dir);
   }, [currentId, moveWatchlistSymbol]);
 
   const removeSymbol = useCallback((symbol: string) => {
-    if (!currentId) return;
-    removeWatchlistSymbol(currentId, symbol);
+    const id = currentId || useTradingStore.getState().watchlists[0]?.id;
+    if (!id) return;
+    removeWatchlistSymbol(id, symbol);
   }, [currentId, removeWatchlistSymbol]);
 
-  const onDragStartRow = useCallback((index: number) => {
+  const findDropTargetIndex = useCallback((clientY: number): number | null => {
+    const entries = Array.from(rowRefs.current.entries()).sort((a, b) => a[0] - b[0]);
+    if (entries.length === 0) return null;
+    for (const [idx, el] of entries) {
+      const rect = el.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return idx;
+      }
+    }
+    const firstRect = entries[0][1].getBoundingClientRect();
+    if (clientY < firstRect.top) return entries[0][0];
+    return entries[entries.length - 1][0];
+  }, []);
+
+  const onHandlePointerDown = useCallback((e: React.PointerEvent<HTMLSpanElement>, index: number) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    e.stopPropagation();
     dragIndexRef.current = index;
+    dragOverRef.current = index;
+    dragPointerIdRef.current = e.pointerId;
+    setDraggingIndex(index);
+    setDragOverIndex(index);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported.
+    }
   }, []);
 
-  const onDragOverRow = useCallback((index: number) => {
-    setDragOverIndex(prev => (prev === index ? prev : index));
-  }, []);
+  const onHandlePointerMove = useCallback((e: React.PointerEvent<HTMLSpanElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId || dragIndexRef.current === null) return;
+    e.preventDefault();
+    const target = findDropTargetIndex(e.clientY);
+    if (target !== null && target !== dragOverRef.current) {
+      dragOverRef.current = target;
+      setDragOverIndex(target);
+    }
+  }, [findDropTargetIndex]);
 
-  const onDragLeaveRow = useCallback((index: number) => {
-    setDragOverIndex(prev => (prev === index ? null : prev));
-  }, []);
-
-  const onDropRow = useCallback((targetIndex: number, transferred?: string) => {
-    const parsed = transferred !== undefined && transferred.trim() !== "" ? Number(transferred) : NaN;
-    const from = dragIndexRef.current ?? parsed;
-    dragIndexRef.current = null;
-    setDragOverIndex(null);
-    if (!currentId || !Number.isInteger(from)) return;
-    reorderWatchlistSymbol(currentId, from, targetIndex);
-  }, [currentId, reorderWatchlistSymbol]);
-
-  const onDragEndRow = useCallback(() => {
-    dragIndexRef.current = null;
-    setDragOverIndex(null);
-  }, []);
+  const onHandlePointerUp = useCallback((e: React.PointerEvent<HTMLSpanElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId) return;
+    const from = dragIndexRef.current;
+    const target = e.type === "pointercancel"
+      ? null
+      : (findDropTargetIndex(e.clientY) ?? dragOverRef.current);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors.
+    }
+    resetDrag();
+    const id = currentId || useTradingStore.getState().watchlists[0]?.id;
+    if (!id || from === null || target === null || from === target) return;
+    reorderWatchlistSymbol(id, from, target);
+  }, [currentId, findDropTargetIndex, reorderWatchlistSymbol, resetDrag]);
 
   if (!current) return null;
 
@@ -349,12 +394,12 @@ export function Watchlists() {
                     symbol={s}
                     index={i}
                     total={current.symbols.length}
-                    isDragOver={dragOverIndex === i}
-                    onDragStartRow={onDragStartRow}
-                    onDragOverRow={onDragOverRow}
-                    onDragLeaveRow={onDragLeaveRow}
-                    onDropRow={onDropRow}
-                    onDragEndRow={onDragEndRow}
+                    isDragging={draggingIndex === i}
+                    isDragOver={dragOverIndex === i && draggingIndex !== null && draggingIndex !== i}
+                    registerRow={registerRow}
+                    onHandlePointerDown={onHandlePointerDown}
+                    onHandlePointerMove={onHandlePointerMove}
+                    onHandlePointerUp={onHandlePointerUp}
                     move={move}
                     removeSymbol={removeSymbol}
                     openTicket={openTicket}
