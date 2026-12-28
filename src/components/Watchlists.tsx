@@ -48,15 +48,20 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
         e.dataTransfer.dropEffect = "move";
         onDragOverRow(index);
       }}
-      onDragLeave={() => onDragLeaveRow(index)}
+      onDragLeave={e => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          onDragLeaveRow(index);
+        }
+      }}
       onDrop={e => {
         e.preventDefault();
         onDropRow(index, e.dataTransfer.getData("text/plain"));
       }}
       onDragEnd={onDragEndRow}
     >
-      <button
-        type="button"
+      <span
+        role="button"
+        tabIndex={0}
         className="drag"
         title="Drag to reorder; use Arrow Up/Arrow Down"
         aria-label={`Reorder ${symbol}; use Arrow Up or Arrow Down`}
@@ -74,7 +79,7 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
         }}
       >
         ⠿
-      </button>
+      </span>
       <button
         type="button"
         className="instrument"
@@ -87,7 +92,14 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
       </button>
       <LivePriceCell symbol={symbol} className="price" />
       <LiveChangeCell symbol={symbol} />
-      <div className="row-actions" onClick={e => e.stopPropagation()}>
+      <div
+        className="row-actions"
+        onClick={e => e.stopPropagation()}
+        onDragStart={e => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
         <button
           type="button"
           onClick={() => move(index, -1)}
@@ -122,8 +134,15 @@ const WatchlistStockRow = memo(function WatchlistStockRow({
 
 export function Watchlists() {
   const watchlists = useTradingStore(s => s.watchlists);
-  const setWatchlists = useTradingStore(s => s.setWatchlists);
   const activeWatchlist = useTradingStore(s => s.activeWatchlist);
+  const setActiveWatchlist = useTradingStore(s => s.setActiveWatchlist);
+  const createWatchlist = useTradingStore(s => s.createWatchlist);
+  const renameWatchlist = useTradingStore(s => s.renameWatchlist);
+  const deleteWatchlist = useTradingStore(s => s.deleteWatchlist);
+  const addWatchlistSymbol = useTradingStore(s => s.addWatchlistSymbol);
+  const removeWatchlistSymbol = useTradingStore(s => s.removeWatchlistSymbol);
+  const moveWatchlistSymbol = useTradingStore(s => s.moveWatchlistSymbol);
+  const reorderWatchlistSymbol = useTradingStore(s => s.reorderWatchlistSymbol);
   const openTicket = useTradingStore(s => s.openTicket);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
@@ -136,28 +155,27 @@ export function Watchlists() {
   const current = watchlists.find(l => l.id === activeWatchlist) ?? watchlists[0];
   const currentId = current?.id ?? "";
 
-  const updateCurrentSymbols = useCallback((transform: (symbols: string[]) => string[]) => {
-    const state = useTradingStore.getState();
-    const list = state.watchlists.find(l => l.id === currentId) ?? state.watchlists[0];
-    if (!list) return;
-    const nextSymbols = transform(list.symbols);
-    if (nextSymbols === list.symbols) return;
-    state.setWatchlists(state.watchlists.map(l => (l.id === list.id ? { ...l, symbols: nextSymbols } : l)));
-  }, [currentId]);
+  const resetTransient = useCallback(() => {
+    setSymbolSearch("");
+    setPickerOpen(false);
+    setDragOverIndex(null);
+    dragIndexRef.current = null;
+  }, []);
+
+  const switchWatchlist = useCallback((id: string) => {
+    setActiveWatchlist(id);
+    resetTransient();
+  }, [setActiveWatchlist, resetTransient]);
 
   const move = useCallback((i: number, dir: number) => {
-    updateCurrentSymbols(symbols => {
-      const j = i + dir;
-      if (j < 0 || j >= symbols.length) return symbols;
-      const next = symbols.slice();
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
-  }, [updateCurrentSymbols]);
+    if (!currentId) return;
+    moveWatchlistSymbol(currentId, i, dir);
+  }, [currentId, moveWatchlistSymbol]);
 
   const removeSymbol = useCallback((symbol: string) => {
-    updateCurrentSymbols(symbols => symbols.filter(x => x !== symbol));
-  }, [updateCurrentSymbols]);
+    if (!currentId) return;
+    removeWatchlistSymbol(currentId, symbol);
+  }, [currentId, removeWatchlistSymbol]);
 
   const onDragStartRow = useCallback((index: number) => {
     dragIndexRef.current = index;
@@ -176,17 +194,9 @@ export function Watchlists() {
     const from = dragIndexRef.current ?? parsed;
     dragIndexRef.current = null;
     setDragOverIndex(null);
-    if (!Number.isInteger(from)) return;
-    updateCurrentSymbols(symbols => {
-      if (from < 0 || from >= symbols.length || targetIndex < 0 || targetIndex >= symbols.length || from === targetIndex) {
-        return symbols;
-      }
-      const next = symbols.slice();
-      const [moved] = next.splice(from, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
-  }, [updateCurrentSymbols]);
+    if (!currentId || !Number.isInteger(from)) return;
+    reorderWatchlistSymbol(currentId, from, targetIndex);
+  }, [currentId, reorderWatchlistSymbol]);
 
   const onDragEndRow = useCallback(() => {
     dragIndexRef.current = null;
@@ -196,10 +206,7 @@ export function Watchlists() {
   if (!current) return null;
 
   const add = () => {
-    if (watchlists.length >= 8) return;
-    const id = crypto.randomUUID();
-    setWatchlists([...watchlists, { id, name: `Watchlist ${watchlists.length + 1}`, symbols: [] }]);
-    useTradingStore.setState({ activeWatchlist: id });
+    if (createWatchlist()) resetTransient();
   };
   const openRename = () => {
     setRenameValue(current.name);
@@ -208,20 +215,13 @@ export function Watchlists() {
   const saveRename = () => {
     const name = renameValue.trim();
     if (!name) return;
-    setWatchlists(watchlists.map(l => (l.id === current.id ? { ...l, name } : l)));
+    renameWatchlist(current.id, name);
     setRenameOpen(false);
   };
   const remove = () => {
-    const rest = watchlists.filter(l => l.id !== current.id);
-    if (rest.length === 0) {
-      const fallback = { id: crypto.randomUUID(), name: "My Watchlist", symbols: [] };
-      setWatchlists([fallback]);
-      useTradingStore.setState({ activeWatchlist: fallback.id });
-    } else {
-      setWatchlists(rest);
-      useTradingStore.setState({ activeWatchlist: rest[0].id });
-    }
+    deleteWatchlist(current.id);
     setDeleteOpen(false);
+    resetTransient();
   };
   const currentNumber = watchlists.findIndex(l => l.id === current.id) + 1;
   const symbolMatches = STOCKS.map(([s]) => s).filter(s => s.toLowerCase().includes(symbolSearch.trim().toLowerCase()));
@@ -235,9 +235,9 @@ export function Watchlists() {
           <p className="page-subtitle">{current.symbols.length} instruments · live market prices</p>
         </div>
         <div className="heading-actions">
-          <button onClick={add} disabled={watchlists.length >= 8} title={watchlists.length >= 8 ? "Maximum 8 watchlists reached" : "Create watchlist"}>+ New</button>
-          <button onClick={openRename}>Rename</button>
-          <button className="danger" onClick={() => setDeleteOpen(true)}>Delete</button>
+          <button type="button" onClick={add} disabled={watchlists.length >= 8} title={watchlists.length >= 8 ? "Maximum 8 watchlists reached" : "Create watchlist"}>+ New</button>
+          <button type="button" onClick={openRename}>Rename</button>
+          <button type="button" className="danger" onClick={() => setDeleteOpen(true)}>Delete</button>
         </div>
       </div>
       {renameOpen && (
@@ -256,8 +256,8 @@ export function Watchlists() {
               }}
             />
             <div className="dialog-actions">
-              <button onClick={() => setRenameOpen(false)}>Cancel</button>
-              <button className="primary" onClick={saveRename} disabled={!renameValue.trim()}>Save</button>
+              <button type="button" onClick={() => setRenameOpen(false)}>Cancel</button>
+              <button type="button" className="primary" onClick={saveRename} disabled={!renameValue.trim()}>Save</button>
             </div>
           </div>
         </div>
@@ -268,8 +268,8 @@ export function Watchlists() {
             <h2 id="delete-title">Delete watchlist {currentNumber}?</h2>
             <p>Are you sure you want to delete <b>{current.name}</b>? This will remove its {current.symbols.length} instrument{current.symbols.length === 1 ? "" : "s"} from this watchlist.</p>
             <div className="dialog-actions">
-              <button onClick={() => setDeleteOpen(false)}>Cancel</button>
-              <button className="destructive" onClick={remove}>Delete watchlist</button>
+              <button type="button" onClick={() => setDeleteOpen(false)}>Cancel</button>
+              <button type="button" className="destructive" onClick={remove}>Delete watchlist</button>
             </div>
           </div>
         </div>
@@ -277,7 +277,7 @@ export function Watchlists() {
       <div className="watchlist-toolbar">
         <div>
           <label htmlFor="watchlist-select">Market watch</label>
-          <select id="watchlist-select" value={current.id} onChange={e => useTradingStore.setState({ activeWatchlist: e.target.value })}>
+          <select id="watchlist-select" value={current.id} onChange={e => switchWatchlist(e.target.value)}>
             {watchlists.map(l => <option key={l.id} value={l.id}>{l.name} ({l.symbols.length})</option>)}
           </select>
         </div>
@@ -307,17 +307,18 @@ export function Watchlists() {
                 placeholder="Search or browse symbols..."
               />
               {pickerOpen && (
-                <div className="symbol-results">
+                <div className="symbol-results" onMouseDown={e => e.preventDefault()}>
                   {symbolMatches.length ? symbolMatches.map(s => {
                     const added = current.symbols.includes(s);
                     return (
                       <button
+                        type="button"
                         key={s}
                         disabled={added}
                         className={added ? "added-symbol" : ""}
                         onClick={() => {
                           if (added) return;
-                          updateCurrentSymbols(symbols => (symbols.includes(s) ? symbols : [...symbols, s]));
+                          addWatchlistSymbol(current.id, s);
                           setSymbolSearch("");
                         }}
                       >
@@ -367,9 +368,10 @@ export function Watchlists() {
       <nav className="watchlist-bottom-tabs" aria-label="Watchlists">
         {watchlists.map(l => (
           <button
+            type="button"
             key={l.id}
             className={l.id === current.id ? "active" : ""}
-            onClick={() => useTradingStore.setState({ activeWatchlist: l.id })}
+            onClick={() => switchWatchlist(l.id)}
           >
             <b>{l.name}</b>
             <small>{l.symbols.length} stocks</small>

@@ -32,6 +32,20 @@ export function nextTickMove(symbol: string, currentPrice: number): number {
   return direction * Math.max(5, rawPaise);
 }
 
+function createWatchlistId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `wl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function nextWatchlistName(watchlists: Watchlist[]): string {
+  const used = new Set(watchlists.map(w => w.name.trim().toLowerCase()));
+  let n = 1;
+  while (used.has(`watchlist ${n}`)) n += 1;
+  return `Watchlist ${n}`;
+}
+
 function applyPriceUpdate(
   state: Pick<State, "prices" | "wallet" | "holdings" | "orders" | "alerts">,
   symbol: string,
@@ -134,6 +148,13 @@ type State = {
   alerts: Alert[]; confirmation: Order | null; ticket: { symbol: string; side: "Buy" | "Sell"; qty?: number; source?: "holding" } | null; toasts: ToastItem[];
   hydrated: boolean; openTicket: (symbol: string, side?: "Buy" | "Sell") => void; closeTicket: () => void;
   setWatchlists: (watchlists: Watchlist[]) => void; setActiveWatchlist: (id: string) => void;
+  createWatchlist: () => string | null;
+  renameWatchlist: (id: string, name: string) => void;
+  deleteWatchlist: (id: string) => void;
+  addWatchlistSymbol: (id: string, symbol: string) => void;
+  removeWatchlistSymbol: (id: string, symbol: string) => void;
+  moveWatchlistSymbol: (id: string, index: number, dir: number) => void;
+  reorderWatchlistSymbol: (id: string, fromIndex: number, toIndex: number) => void;
   setAlerts: (alerts: Alert[]) => void; addToast: (toast: string) => void; addToasts: (toasts: string[]) => void; removeToast: (id: string) => void;
   hydratePrices: (snapshot: Record<string, number>) => void;
   tick: (symbol: string, move: number) => void;
@@ -151,6 +172,78 @@ export const useTradingStore = create<State>()(persist((set, get) => ({
   alerts: [], confirmation: null, ticket: null, toasts: [], hydrated: false,
   openTicket: (symbol, side = "Buy") => set({ ticket: { symbol, side } }), closeTicket: () => set({ ticket: null }),
   setWatchlists: watchlists => set({ watchlists }), setActiveWatchlist: activeWatchlist => set({ activeWatchlist }),
+  createWatchlist: () => {
+    let createdId: string | null = null;
+    set(state => {
+      if (state.watchlists.length >= 8) return state;
+      const id = createWatchlistId();
+      createdId = id;
+      return {
+        watchlists: [...state.watchlists, { id, name: nextWatchlistName(state.watchlists), symbols: [] }],
+        activeWatchlist: id,
+      };
+    });
+    return createdId;
+  },
+  renameWatchlist: (id, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    set(state => ({
+      watchlists: state.watchlists.map(l => (l.id === id ? { ...l, name: trimmed } : l)),
+    }));
+  },
+  deleteWatchlist: id => set(state => {
+    const idx = state.watchlists.findIndex(l => l.id === id);
+    if (idx === -1) return state;
+    const rest = state.watchlists.filter(l => l.id !== id);
+    if (rest.length === 0) {
+      const fallback = { id: createWatchlistId(), name: "My Watchlist", symbols: [] };
+      return { watchlists: [fallback], activeWatchlist: fallback.id };
+    }
+    const nextActive = state.activeWatchlist === id
+      ? rest[Math.min(idx, rest.length - 1)].id
+      : state.activeWatchlist;
+    return { watchlists: rest, activeWatchlist: nextActive };
+  }),
+  addWatchlistSymbol: (id, symbol) => set(state => {
+    const list = state.watchlists.find(l => l.id === id);
+    if (!list || list.symbols.includes(symbol)) return state;
+    return {
+      watchlists: state.watchlists.map(l => (l.id === id ? { ...l, symbols: [...l.symbols, symbol] } : l)),
+    };
+  }),
+  removeWatchlistSymbol: (id, symbol) => set(state => {
+    const list = state.watchlists.find(l => l.id === id);
+    if (!list) return state;
+    const nextSymbols = list.symbols.filter(x => x !== symbol);
+    if (nextSymbols.length === list.symbols.length) return state;
+    return {
+      watchlists: state.watchlists.map(l => (l.id === id ? { ...l, symbols: nextSymbols } : l)),
+    };
+  }),
+  moveWatchlistSymbol: (id, index, dir) => set(state => {
+    const list = state.watchlists.find(l => l.id === id);
+    if (!list) return state;
+    const target = index + dir;
+    if (index < 0 || index >= list.symbols.length || target < 0 || target >= list.symbols.length) return state;
+    const nextSymbols = list.symbols.slice();
+    [nextSymbols[index], nextSymbols[target]] = [nextSymbols[target], nextSymbols[index]];
+    return {
+      watchlists: state.watchlists.map(l => (l.id === id ? { ...l, symbols: nextSymbols } : l)),
+    };
+  }),
+  reorderWatchlistSymbol: (id, fromIndex, toIndex) => set(state => {
+    const list = state.watchlists.find(l => l.id === id);
+    if (!list) return state;
+    const len = list.symbols.length;
+    if (fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len || fromIndex === toIndex) return state;
+    const nextSymbols = list.symbols.slice();
+    const [moved] = nextSymbols.splice(fromIndex, 1);
+    nextSymbols.splice(toIndex, 0, moved);
+    return {
+      watchlists: state.watchlists.map(l => (l.id === id ? { ...l, symbols: nextSymbols } : l)),
+    };
+  }),
   setAlerts: alerts => set({ alerts }),
   addToast: message => set(state => ({ toasts: [...state.toasts, { id: crypto.randomUUID(), message }] })),
   addToasts: messages => {
